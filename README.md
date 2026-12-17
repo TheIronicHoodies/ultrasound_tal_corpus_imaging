@@ -31,13 +31,13 @@ find . | sed -e "s/[^-][^\/]*\//  |/g" -e "s/|\([^ ]\)/|-\1/"
 
 ## Notes from Researching
 
-- `sample_rate`: The audio from the dataset was sampled at a frequency of 48kHz **[1]**.
+- `sample_rate`: The audio from the dataset was sampled at a frequency of 48 kHz **[1]**.
 
-- `hop_length`: **[1]** mentioned that the ultrasound videos are at ~80 fps, while **[2]** mentions 81.5 fps. however, each recording also has a corresponding `.param` file that indicates the actual fps. for simplicity, using `hop_length = sample_rate / frame_rate`**[3, 4]**, `hop_length=48000/81.5≈589`. The `.param` frame rate and start offset will be used in the synchronization step instead.
+- `hop_length`: **[1]** mentioned that the ultrasound videos are at ~80 fps, while **[2]** mentions 81.5 fps. however, each recording also has a corresponding `.param` file that indicates the actual fps. for simplicity, using `hop_length = sample_rate / frame_rate` **[3, 4]**, `hop_length=48000/81.5≈589`. The `.param` frame rate and start offset will be used in the synchronization step instead.
 
 - `win_length`: Two papers **[5, 6]** on acoustic-to-articulatory inversion used a window size of 25 ms, giving `win_length=0.025*48000=1200`
 
-- `n_fft`: Each frame is windowed to `win_length` samples and then zero-padded to `n_fft` **[7, 8]**, so `n_fft` must be at least `win_length` (librosa states the rule directly as `win_length <= n_fft` **[8]**). `n_fft` is set in powers of two for speed**[8]**. The next power of two above 1200 is `n_fft=2048`.
+- `n_fft`: Each frame is windowed to `win_length` samples and then zero-padded to `n_fft` **[7, 8]**, so `n_fft` must be at least `win_length` (librosa states the rule directly as `win_length <= n_fft` **[8]**). `n_fft` is usually set to a power of two for speed, but this is not required **[8]**. The next power of two above 1200 is `n_fft=2048`.
 
 - `n_mels`: TaLNet **[2]** and an acoustic-to-articulatory inversion study on ultrasound **[9]** used `n_mels=80`. The torchaudio default is 128 **[10]**.
 
@@ -45,7 +45,7 @@ find . | sed -e "s/[^-][^\/]*\//  |/g" -e "s/|\([^ ]\)/|-\1/"
 
 - `power`: `power=1.0` (magnitude), followed by a natural log with a floor. HTK bins FFT magnitudes by default **[16]**, Kaldi uses power by default **[17]**, and Tacotron 2 log-compresses magnitudes **[11]**. After the log, the two differ mainly by a factor of 2 (log x² = 2 log x), which feature standardisation largely removes, so `power=2.0` might be worth checking.
 
-- Other parameters are kept at their defaults:
+- Other parameters are kept at their torchaudio defaults **[10]**:
     - `center=True`: frame `t` is centred at `t × hop_length` **[10]**, so after trimming, mel frame `t` lines up with ultrasound frame `t`. With `center=False`, every frame would sit half a window (12.5 ms) late. Experts could not detect audio-ultrasound offsets between -125 ms and +45 ms **[18]**, so this is minor, but `center=True` gives the cleaner alignment.
 
     - `pad=0`: extra padding on both sides **[10]** would shift every frame and break the alignment above.
@@ -61,6 +61,10 @@ find . | sed -e "s/[^-][^\/]*\//  |/g" -e "s/|\([^ ]\)/|-\1/"
     - `mel_scale="htk"`: the torchaudio default **[10]**, also used in ultrasound-based articulatory-to-acoustic mapping **[20]**.
 
     - `onesided`: deprecated and unused **[10]**.
+
+- Compression: the Revised Mel Spectrogram is log-compressed with a floor, `log(clamp(x, min=floor))`. Tacotron 2 clips mel magnitudes at 0.01 and then takes the natural log **[11]**, and TaLNet also log-compresses its mel features on TaL data **[2]**. torchaudio's `AmplitudeToDB` is the alternative, but its output depends on the maximum value in the input, so a clip split into snippets gives different values than the whole clip **[21]**. Check notes.
+
+- Standardisation: after compression, each mel band should be scaled to zero mean and unit variance, as in an ultrasound-to-mel study that standardised each of its 80 mel-spectrogram bands **[22]**. An acoustic-to-articulatory study on ultrasound scaled its inputs and outputs to [0, 1] instead **[9]**. Per-band standardisation is also what the `power`, `normalized` and `norm` notes rely on.
 
 **References**
 1. [TaL: A Synchronised Multi-Speaker Corpus of Ultrasound Tongue Imaging, Audio, and Lip Videos](https://ultrasuite.github.io/papers/tal_corpus_SLT2021.pdf)
@@ -83,9 +87,12 @@ find . | sed -e "s/[^-][^\/]*\//  |/g" -e "s/|\([^ ]\)/|-\1/"
 18. [Automatic audiovisual synchronisation for ultrasound tongue imaging (Eshky et al., Speech Communication 2021)](https://arxiv.org/pdf/2105.15162)
 19. [Source code for torchaudio.functional.functional (spectrogram)](https://pytorch.org/audio/main/_modules/torchaudio/functional/functional.html)
 20. [Ultrasound-based Articulatory-to-Acoustic Mapping with WaveGlow Speech Synthesis (Csapó et al., Interspeech 2020)](https://arxiv.org/abs/2008.03152)
-21. [Acoustic characteristics of English fricatives (Jongman, Wayland and Wong, JASA 2000)](https://doi.org/10.1121/1.1288413)
-22. [Towards Cross-Speaker Articulation-to-Speech Synthesis using Dynamic Time Warping Alignment on Speech Signals (Ibrahimov, Gosztolya and Csapó, WINS 2024)](https://doi.org/10.3311/WINS2024-002)
+21. [AmplitudeToDB - Torchaudio documentation](https://docs.pytorch.org/audio/stable/generated/torchaudio.transforms.AmplitudeToDB.html)
+22. [Improved Processing of Ultrasound Tongue Videos by Combining ConvLSTM and 3D Convolutional Networks (Shandiz and Tóth, 2022)](https://arxiv.org/abs/2206.12947)
+23. [Acoustic characteristics of English fricatives (Jongman, Wayland and Wong, JASA 2000)](https://doi.org/10.1121/1.1288413)
+24. [torchaudio.functional.amplitude_to_DB - Torchaudio documentation](https://docs.pytorch.org/audio/stable/generated/torchaudio.functional.amplitude_to_DB.html)
 
-**Note:**
+**Notes:**
 - The silent (`sil`, `xsil`) and whispered (`whi`, `xwhi`) recordings have little or no voiced audio. Consider skipping them.
-- Sibilants such as /ʃ/ and /s/ have spectral peaks near 3.8 kHz and 6.8 kHz **[21]**, and part of the /s/ energy may lie above 7600 Hz. This matters for predicting tongue shapes for all sounds, not just for /l/ and /ɹ/. Consider testing for `f_max` above 7600 Hz.
+- Sibilants such as /ʃ/ and /s/ have spectral peaks near 3.8 kHz and 6.8 kHz **[23]**, and part of the /s/ energy may lie above 7600 Hz. This matters for predicting tongue shapes for all sounds, not just for /l/ and /ɹ/. Consider testing for `f_max` above 7600 Hz.
+- For compression, obtain the floor from the data. Compute the Revised Mel Spectrogram of every file, take the largest value across all of them (`global_max`), and set `floor = global_max * 1e-4`. One floor is used for all files because a reference taken from each clip's own maximum gives the same audio different values when it is split into snippets **[21]**. With `power=1.0` (magnitude), this is 80 dB below the loudest value (20 log10(1e-4) = -80 dB); with `power=2.0`, use `global_max * 1e-8` for the same 80 dB, since decibels use a multiplier of 20 for amplitude and 10 for power **[24]**. torchaudio suggests 80 dB as a reasonable cut-off **[21]**. The floor is then applied as `log(clamp(x, min=floor))`, the same clip-then-log step that Tacotron 2 uses with its fixed floor of 0.01 **[11]**. Use this one floor for every file, and pass it to `plot_spectrogram` with `vmin` and `vmax` taken from the log-compressed spectrograms of all files, so every plot shares one colour range.

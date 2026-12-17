@@ -1,6 +1,5 @@
 
 import glob
-from IPython.display import Audio
 import math
 import matplotlib.pyplot as plt
 import numpy as np
@@ -17,36 +16,42 @@ This section handles the configurations necessary to convert
 .wav audio into Mel spectrograms.
 '''
 # config for plotting
-def plot_spectrogram(specgram, title=None, ylabel="freq_bin", ax=None):
+def plot_spectrogram(specgram,
+                     title=None,
+                     ylabel="freq_bin",
+                     ax=None,
+                     # the three values below are to be inputted
+                     floor=0.01,
+                     vmin=None,
+                     vmax=None,
+):
     if ax is None:
         _, ax = plt.subplots(1,1)
     if title is not None:
         ax.set_title(title)
     ax.set_ylabel(ylabel)
-    power_to_db = T.AmplitudeToDB("power", 80.0)
-    ax.imshow(power_to_db(specgram),
-              origin="lower",
-              aspect="auto",
-              interpolation="nearest")
+
+    logmel = torch.log(torch.clamp(specgram, min=floor))
+    ax.imshow(logmel[0],
+                origin="lower",
+                aspect="auto",
+                vmin=vmin,
+                vmax=vmax)
+
 
 # Config for audio to MelSpectrogram
-n_fft = 1024
-win_length = None
-hop_length = 512
-n_mels = 128
-sample_rate = 6000
+sample_rate = 48000
 
-mel_spectrogram = T.MelSpectrogram(
+# Based on research (refer to README)
+RevisedMelSpec = T.MelSpectrogram(
     sample_rate=sample_rate,
-    n_fft=n_fft,
-    win_length=win_length,
-    hop_length=hop_length,
-    center=True,
-    pad_mode="reflect",
-    power=2.0,
-    norm="slaney",
+    hop_length=589,
+    win_length=1200,
+    n_fft=2048,
     n_mels=80,
-    mel_scale="htk",
+    f_min=80.0,
+    f_max=7600.0,
+    power=1.0,
 )
 
 '''
@@ -181,6 +186,8 @@ for wave_file in wave_files:
 
     # AUDIO
     wave_form, wav_sr = torchaudio.load(wave_file)
+    if wav_sr != sample_rate:
+        raise ValueError(f"{wave_file} is {wav_sr} Hz; RevisedMelSpec expects {sample_rate} Hz")
 
     # SYNC
     sync_file = wave_file.replace(".wav", ".sync")
@@ -203,13 +210,9 @@ for wave_file in wave_files:
     start_time = params['TimeInSecsOfFirstFrame']
     ult_pulses = pulse_times[pulse_times >= start_time - 0.01]
 
-    # resample
-    if sample_rate != 6000:
-        resampler = T.Resample(orig_freq=sample_rate, new_freq=6000)
-        wave_form = resampler(wave_form)
-
-    Audio(wave_form.numpy(), rate=6000)
-    plot_spectrogram(mel_spectrogram(wave_form)[0], title=wave_file, ax=axs[math.floor(idx/cols), idx % cols])
+    plot_spectrogram(RevisedMelSpec(wave_form),
+                     title=wave_file,
+                     ax=axs[math.floor(idx/cols), idx % cols])
     idx += 1
 
 fig.set_size_inches(15, rows*4)
