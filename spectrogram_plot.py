@@ -1,0 +1,216 @@
+
+import glob
+from IPython.display import Audio
+import math
+import matplotlib.pyplot as plt
+import numpy as np
+from scipy.io import wavfile
+from scipy.signal import find_peaks
+import torch
+import torchaudio
+import torchaudio.transforms as T
+
+'''
+PART 1: SPECTROGRAM CONVERSION
+
+This section handles the configurations necessary to convert
+.wav audio into Mel spectrograms.
+'''
+# config for plotting
+def plot_spectrogram(specgram, title=None, ylabel="freq_bin", ax=None):
+    if ax is None:
+        _, ax = plt.subplots(1,1)
+    if title is not None:
+        ax.set_title(title)
+    ax.set_ylabel(ylabel)
+    power_to_db = T.AmplitudeToDB("power", 80.0)
+    ax.imshow(power_to_db(specgram),
+              origin="lower",
+              aspect="auto",
+              interpolation="nearest")
+
+# Config for audio to MelSpectrogram
+n_fft = 1024
+win_length = None
+hop_length = 512
+n_mels = 128
+sample_rate = 6000
+
+mel_spectrogram = T.MelSpectrogram(
+    sample_rate=sample_rate,
+    n_fft=n_fft,
+    win_length=win_length,
+    hop_length=hop_length,
+    center=True,
+    pad_mode="reflect",
+    power=2.0,
+    norm="slaney",
+    n_mels=80,
+    mel_scale="htk",
+)
+
+'''
+PART 2: SYNCHRONIZATION
+
+Next, we must sync the spectrogram & audio with the ultrasound.
+Note that the ultrasound has an approximately 900ms delay.
+
+This uses a timestamp in the .param metadata file to align the
+two signals together.
+'''
+# get ultrasound time
+# note that this only aligns which part of the audio sample
+# corresponds to the ultrasound recording,
+# but it does not necessarily sync each individual frame
+def trim_to_parallel_streams(ult, wav, params, wav_sr):
+    ult_fps = params['FramesPerSec']
+
+    wav_len = wav.shape[-1] / wav_sr
+    ult_len = ult.shape[0] / ult_fps
+
+    # get ultrasound start time relative to the audio
+    start_time = params['TimeInSecsOfFirstFrame']
+
+    # determine if ultrasound video or the audio finishes first
+    end_time = min(start_time + ult_len, wav_len)
+
+    # AUDIO
+    sample_start = int(start_time * wav_sr)
+    sample_end = int(end_time * wav_sr)
+    wav = wav[..., sample_start : sample_end]
+
+    # ULTRASOUND
+    frame_end = int((end_time - start_time) * ult_fps)
+    ult = ult[:frame_end, :, :]
+
+    # at this point, we have trimmed ultrasound to match audio
+    # but they are not exactly synchronized yet.
+    return ult, wav
+
+# this function will then sync frame by frame
+def extract_sync_pulses(sync_signal, sync_sr, threshold=None):
+    signal = sync_signal.astype(np.float64)
+
+    # handle stereo recordings
+    if signal.ndim > 1:
+        signal = signal.mean(axis=1)
+
+    # normalize the amplitude
+    signal /= np.max(np.abs(signal))
+
+    # determine threshold
+    if threshold is None:
+        threshold = 0.2
+
+    # identify rising and falling "edges"
+    active = np.abs(signal) > threshold
+    edges = np.diff(np.pad(active.astype(int), (1, 1)))
+    starts = np.where(edges == 1)[0]
+    ends = np.where(edges == -1)[0]
+
+    # calc pulse centers (in secs)
+    pulse_samples = (starts+ends) // 2
+    pulse_times = pulse_samples / sync_sr
+
+    return pulse_times
+
+
+'''
+PART 3: PARSING
+
+This section contains helper functions for parsing both the
+ultrasound and param files.
+'''
+# obviously, this loads params
+def load_params(param_file):
+    params = {}
+
+    with open(param_file, "r") as f:
+        for line in f:
+            if "=" in line:
+                key, value = line.strip().split("=", 1)
+
+                try:
+                    params[key] = float(value)
+                    if params[key].is_integer():
+                        params[key] = int(params[key])
+                except ValueError:
+                    params[key] = value
+
+    return params
+
+# obviously, this loads ultrasound data
+def load_ultrasound(ult_file, params):
+    num_vectors = int(params["NumVectors"])
+    pix_per_vector = int(params["PixPerVector"])
+
+    ult = np.fromfile(ult_file, dtype=np.uint8)
+
+    frame_size = num_vectors * pix_per_vector
+
+    if ult.size % frame_size != 0:
+        raise ValueError("Unexpected ultrasound file size.")
+
+    ult = ult.reshape(-1, num_vectors, pix_per_vector)
+
+    return ult
+
+'''
+PART 4: PLOTTING
+
+This section puts everything together to plot the spectrogram
+data alongside the ultrasound data to provide a visualization.
+'''
+
+# actually plot stuff
+rows = 8
+cols = 2
+fig, axs = plt.subplots(rows, cols, layout="constrained")
+idx = 0
+
+# Iterate through all .wav files and
+# plot them as MelSpectrograms
+filepath = "TaL1/samples/*/*/*.wav"
+
+wave_files = sorted(glob.glob(filepath))
+if not wave_files:
+    raise FileNotFoundError("No .wav files found.")
+
+for wave_file in wave_files:
+    print(f"Processing {wave_file}")
+
+    # AUDIO
+    wave_form, wav_sr = torchaudio.load(wave_file)
+
+    # SYNC
+    sync_file = wave_file.replace(".wav", ".sync")
+    sync_sr, sync_signal = wavfile.read(sync_file)
+
+    # PARAM
+    param_file = wave_file.replace(".wav", ".param")
+    params = load_params(param_file)
+
+    # ULTRASOUND
+    ult_file = wave_file.replace(".wav", ".ult")
+    ult = load_ultrasound(ult_file, params)
+
+    # trim
+    ult, wave_form = trim_to_parallel_streams(ult, wave_form, params, wav_sr)
+
+    # extract pulses
+    pulse_times = extract_sync_pulses(sync_signal, sync_sr)
+
+    start_time = params['TimeInSecsOfFirstFrame']
+    ult_pulses = pulse_times[pulse_times >= start_time - 0.01]
+
+    # resample
+    if sample_rate != 6000:
+        resampler = T.Resample(orig_freq=sample_rate, new_freq=6000)
+        wave_form = resampler(wave_form)
+
+    Audio(wave_form.numpy(), rate=6000)
+    plot_spectrogram(mel_spectrogram(wave_form)[0], title=wave_file, ax=axs[math.floor(idx/cols), idx % cols])
+    idx += 1
+
+fig.set_size_inches(15, rows*4)
+plt.show()

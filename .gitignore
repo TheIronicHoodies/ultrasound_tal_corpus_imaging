@@ -1,0 +1,7 @@
+*.py~
+*.swp
+*.un
+*.un~
+Tal1/
+__pycache__/
+.venv/
