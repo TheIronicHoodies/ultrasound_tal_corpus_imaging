@@ -41,14 +41,14 @@ find . | sed -e "s/[^-][^\/]*\//  |/g" -e "s/|\([^ ]\)/|-\1/"
 
 - `n_mels`: TaLNet **[2]** and an acoustic-to-articulatory inversion study on ultrasound **[9]** used `n_mels=80`. The torchaudio default is 128 **[10]**.
 
-- `f_min`, `f_max`: TaLNet uses 80–7600 Hz on TaL data **[2]**. TaLNet transfers from text-to-speech, and this range follows Tacotron 2's 125–7600 Hz **[11]**. The main /ɹ/ cue, a low third formant, sits around 1300–1900 Hz **[12]**, and /ʃ/ and /s/ have spectral peaks near 3.8 kHz and 6.8 kHz **[13]**, all below 7,600 Hz. Part of the /s/ energy may lie above 7,600 Hz, so a higher `f_max` might be worth checking. Adult men's voice pitch (F0) averages about 102 to 126 Hz across age groups **[15]**, so `f_min=80.0` keeps the voice and drops rumble and DC offset below it.
+- `f_min`, `f_max`: TaLNet uses 80–7600 Hz on TaL data **[2]**. TaLNet transfers from text-to-speech, and this range follows Tacotron 2's 125–7600 Hz **[11]**. Before a vowel, /l/ and /ɹ/ are told apart mainly by the onset frequency of the third formant (F3), with onset F2 and the rate of the F1 transition as further cues **[12]**. F3 sits around 1300–1900 Hz for /ɹ/ **[13]** and around 2500 Hz for /l/ **[12]**. Duration, F1, F2 and F3 were also the measures used for native Japanese speakers' English /l/ and /ɹ/ **[14]**. The highest of these cues, F3 for /l/, is well within 7600 Hz. Adult men's voice pitch (F0) averages about 102 to 126 Hz across age groups **[15]**, so `f_min=80.0` keeps the voice and drops rumble and DC offset below it.
 
 - `power`: `power=1.0` (magnitude), followed by a natural log with a floor. HTK bins FFT magnitudes by default **[16]**, Kaldi uses power by default **[17]**, and Tacotron 2 log-compresses magnitudes **[11]**. After the log, the two differ mainly by a factor of 2 (log x² = 2 log x), which feature standardisation largely removes, so `power=2.0` might be worth checking.
 
 - Other parameters are kept at their defaults:
-    - `center=True`: frame `t` is centred at `t × hop_length` **[8, 18]**, so after trimming, mel frame `t` lines up with ultrasound frame `t`. With `center=False`, every frame would sit half a window (12.5 ms) late. Experts could not detect audio-ultrasound offsets between -125 ms and +45 ms **[19]**, so this is minor, but `center=True` gives the cleaner alignment.
+    - `center=True`: frame `t` is centred at `t × hop_length` **[10]**, so after trimming, mel frame `t` lines up with ultrasound frame `t`. With `center=False`, every frame would sit half a window (12.5 ms) late. Experts could not detect audio-ultrasound offsets between -125 ms and +45 ms **[18]**, so this is minor, but `center=True` gives the cleaner alignment.
 
-    - `pad=0`: extra padding on both sides **[18]** would shift every frame and break the alignment above.
+    - `pad=0`: extra padding on both sides **[10]** would shift every frame and break the alignment above.
     
     - `pad_mode="reflect"`: with `center=True`, the waveform is padded on both ends so that the first frame can be centred on the first sample **[10, 7]**; `pad_mode` only decides what fills that padding. Each 1200-sample window reaches 600 samples either side of its centre, and centres are 589 samples apart, so at the start only frame 0 uses the padding (frame 1 reaches 11 samples into it, at the tapered edge of its window, where the Hann window is near zero), and the same holds at the end. `pad_mode` therefore affects about one frame at each end of an utterance, so the default is kept.
     
@@ -74,14 +74,18 @@ find . | sed -e "s/[^-][^\/]*\//  |/g" -e "s/|\([^ ]\)/|-\1/"
 9. [Comparison of acoustic-to-articulatory and brain-to-articulatory mapping during speech production using ultrasound tongue imaging and EEG](https://www.isca-archive.org/smm_2023/csapo23_smm.pdf)
 10. [MelSpectrogram - Torchaudio 2.11 documentation](https://docs.pytorch.org/audio/stable/generated/torchaudio.transforms.MelSpectrogram.html)
 11. [Natural TTS Synthesis by Conditioning WaveNet on Mel Spectrogram Predictions (Tacotron 2)](https://arxiv.org/abs/1712.05884)
-12. [Acoustic Modelling of American English /r/ (Espy-Wilson et al., Eurospeech 1997)](https://doi.org/10.21437/Eurospeech.1997-147)
-13. [Acoustic characteristics of English fricatives (Jongman, Wayland and Wong, JASA 2000)](https://doi.org/10.1121/1.1288413)
+12. [Production and Perception of English /l/ and /r/ by 4-, 5-, and 8-Year-Old Children (Idemaru and Holt, ICPhS 2011)](https://www.cmu.edu/dietrich/psychology/holtlab/PDF/lori.%20MY%20Papers/IdemaruHolt2011_icphs.pdf)
+13. [Acoustic Modelling of American English /r/ (Espy-Wilson et al., Eurospeech 1997)](https://doi.org/10.21437/Eurospeech.1997-147)
+14. [An acoustic analysis of American English liquids by adults and children: Native English speakers and native Japanese speakers of English (Aoyama et al., JASA 2019)](https://doi.org/10.1121/1.5130574)
 15. [Effects of Aging on Vocal Fundamental Frequency and Vowel Formants in Men and Women (Eichhorn et al., Journal of Voice 2018)](https://pmc.ncbi.nlm.nih.gov/articles/PMC5832520/)
 16. [The HTK Book (v2.1), Section 5.4: Filterbank Analysis](https://www.ee.columbia.edu/~dpwe/LabROSA/doc/HTKBook21/node54.html)
 17. [torchaudio.compliance.kaldi.fbank - Torchaudio documentation (matches Kaldi's compute-fbank-feats)](https://docs.pytorch.org/audio/stable/generated/torchaudio.compliance.kaldi.fbank.html)
 18. [Automatic audiovisual synchronisation for ultrasound tongue imaging (Eshky et al., Speech Communication 2021)](https://arxiv.org/pdf/2105.15162)
 19. [Source code for torchaudio.functional.functional (spectrogram)](https://pytorch.org/audio/main/_modules/torchaudio/functional/functional.html)
 20. [Ultrasound-based Articulatory-to-Acoustic Mapping with WaveGlow Speech Synthesis (Csapó et al., Interspeech 2020)](https://arxiv.org/abs/2008.03152)
+21. [Acoustic characteristics of English fricatives (Jongman, Wayland and Wong, JASA 2000)](https://doi.org/10.1121/1.1288413)
+22. [Towards Cross-Speaker Articulation-to-Speech Synthesis using Dynamic Time Warping Alignment on Speech Signals (Ibrahimov, Gosztolya and Csapó, WINS 2024)](https://doi.org/10.3311/WINS2024-002)
 
 **Note:**
 - The silent (`sil`, `xsil`) and whispered (`whi`, `xwhi`) recordings have little or no voiced audio. Consider skipping them.
+- Sibilants such as /ʃ/ and /s/ have spectral peaks near 3.8 kHz and 6.8 kHz **[21]**, and part of the /s/ energy may lie above 7600 Hz. This matters for predicting tongue shapes for all sounds, not just for /l/ and /ɹ/. Consider testing for `f_max` above 7600 Hz.
