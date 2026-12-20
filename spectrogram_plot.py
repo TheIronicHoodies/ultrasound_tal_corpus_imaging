@@ -76,6 +76,11 @@ def trim_to_parallel_streams(ult, wav, params, wav_sr):
     # get ultrasound start time relative to the audio
     start_time = params['TimeInSecsOfFirstFrame']
 
+    # a negative start would wrap the slice below to the end of the audio,
+    # and a start past the end of the audio leaves nothing to pair
+    if not 0 <= start_time < wav_len:
+        raise ValueError(f"TimeInSecsOfFirstFrame={start_time} is outside the audio (0 to {wav_len:.3f} s)")
+
     # determine if ultrasound video or the audio finishes first
     end_time = min(start_time + ult_len, wav_len)
 
@@ -210,7 +215,14 @@ for wave_file in wave_files:
     start_time = params['TimeInSecsOfFirstFrame']
     ult_pulses = pulse_times[pulse_times >= start_time - 0.01]
 
-    plot_spectrogram(RevisedMelSpec(wave_form),
+    # center=True gives one extra mel frame (e.g. 212 vs 211),
+    # so cut both to the shorter one so that mel frame t pairs with ultrasound frame t
+    mel = RevisedMelSpec(wave_form)
+    n_frames = min(mel.shape[-1], ult.shape[0])
+    mel = mel[..., :n_frames]
+    ult = ult[:n_frames]
+
+    plot_spectrogram(mel,
                      title=wave_file,
                      ax=axs[math.floor(idx/cols), idx % cols])
     idx += 1
