@@ -172,12 +172,6 @@ This section puts everything together to plot the spectrogram
 data alongside the ultrasound data to provide a visualization.
 '''
 
-# actually plot stuff
-rows = 8
-cols = 2
-fig, axs = plt.subplots(rows, cols, layout="constrained")
-idx = 0
-
 # Iterate through all .wav files and
 # plot them as MelSpectrograms
 filepath = "TaL1/samples/*/*/*.wav"
@@ -186,6 +180,10 @@ wave_files = sorted(glob.glob(filepath))
 if not wave_files:
     raise FileNotFoundError("No .wav files found.")
 
+
+# since the floor and color range depend on all mel spectrograms,
+# each of them should be computed first. each mel is kept in memory.
+mels = []
 for wave_file in wave_files:
     print(f"Processing {wave_file}")
 
@@ -222,10 +220,30 @@ for wave_file in wave_files:
     mel = mel[..., :n_frames]
     ult = ult[:n_frames]
 
+    mels.append(mel)
+
+# compute global_max and recompute mels if that becomes too much
+# (use global_max * 1e-8 instead if power=2.0)
+global_max = max(mel.max() for mel in mels)
+floor = global_max * 1e-4
+
+# one colour range for every plot, from the log-compressed spectrograms
+logmels = [torch.log(torch.clamp(mel, min=floor)) for mel in mels]
+vmin = min(logmel.min() for logmel in logmels).item()
+vmax = max(logmel.max() for logmel in logmels).item()
+
+# actually plot stuff
+rows = 8
+cols = 2
+fig, axs = plt.subplots(rows, cols, layout="constrained")
+
+for idx, (wave_file, mel) in enumerate(zip(wave_files, mels)):
     plot_spectrogram(mel,
                      title=wave_file,
-                     ax=axs[math.floor(idx/cols), idx % cols])
-    idx += 1
+                     ax=axs[math.floor(idx/cols), idx % cols],
+                     floor=floor,
+                     vmin=vmin,
+                     vmax=vmax)
 
 fig.set_size_inches(15, rows*4)
 plt.show()
