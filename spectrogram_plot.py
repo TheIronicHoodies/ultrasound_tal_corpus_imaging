@@ -1,10 +1,13 @@
 
 import glob
-import math
+import time
 import matplotlib.pyplot as plt
+from matplotlib.widgets import Button
 import numpy as np
 from scipy.io import wavfile
+from scipy.ndimage import map_coordinates
 from scipy.signal import find_peaks
+import sounddevice as sd
 import torch
 import torchaudio
 import torchaudio.transforms as T
@@ -165,6 +168,26 @@ def load_ultrasound(ult_file, params):
 
     return ult
 
+# display the ultrasound video in a fan shape, just like in TaL1
+# based on https://github.com/UltraSuite/ultrasuite-tools/blob/master/ustools/transform_ultrasound.py
+def fan_coordinates(params, step=5):
+    num_vectors = int(params["NumVectors"])
+    zero_offset = params["ZeroOffset"]  # probe surface to the fan's center, in pixels
+    angle = params["Angle"]             # between two scan lines, in radians
+
+    middle = (num_vectors - 1) / 2
+    radius = zero_offset + params["PixPerVector"]
+    half_width = radius * np.sin(middle * angle)
+
+    x, y = np.meshgrid(np.arange(-half_width, half_width, step),
+                       np.arange(zero_offset * np.cos(middle * angle), radius, step))
+
+    return np.arctan2(x, y) / angle + middle, np.hypot(x, y) - zero_offset
+
+# pixels outside the fan are black
+def to_fan(frame, coordinates):
+    return map_coordinates(frame, coordinates, order=1, cval=0)
+
 '''
 PART 4: PLOTTING
 
@@ -174,7 +197,7 @@ data alongside the ultrasound data to provide a visualization.
 
 # Iterate through all .wav files and
 # plot them as MelSpectrograms
-filepath = "TaL1/samples/*/*/*.wav"
+filepath = "TaL1/*/*.wav"
 
 wave_files = sorted(glob.glob(filepath))
 if not wave_files:
@@ -184,6 +207,10 @@ if not wave_files:
 # since the floor and color range depend on all mel spectrograms,
 # each of them should be computed first. each mel is kept in memory.
 mels = []
+
+# only the first few clips are shown, as a proof of concept
+sample_clips = 4
+clips = []
 for wave_file in wave_files:
     print(f"Processing {wave_file}")
 
@@ -221,6 +248,13 @@ for wave_file in wave_files:
     ult = ult[:n_frames]
 
     mels.append(mel)
+    if len(clips) < sample_clips:
+        clips.append({"file": wave_file,
+                      "mel": mel,
+                      "audio": wave_form.T.numpy(),
+                      "ult": ult,
+                      "fan": fan_coordinates(params),
+                      "fps": params["FramesPerSec"]})
 
 # compute global_max and recompute mels if that becomes too much
 # (use global_max * 1e-8 instead if power=2.0)
@@ -233,17 +267,92 @@ vmin = min(logmel.min() for logmel in logmels).item()
 vmax = max(logmel.max() for logmel in logmels).item()
 
 # actually plot stuff
-rows = 8
-cols = 2
-fig, axs = plt.subplots(rows, cols, layout="constrained")
+# crop the audio at TimeInSecsOfFirstFrame, and draw each ultrasound frame
+# based on https://github.com/UltraSuite/ultrasuite-tools/blob/master/ustools/animate_utterance.py
+# Play buttons: https://matplotlib.org/stable/gallery/widgets/buttons.html
+# frame updates: https://matplotlib.org/stable/gallery/event_handling/timers.html
+# fast redrawing: https://matplotlib.org/stable/users/explain/animations/blitting.html
+# audio: https://python-sounddevice.readthedocs.io/en/0.5.6/usage.html
+fig, axs = plt.subplots(len(clips), 3,
+                        layout="constrained",
+                        squeeze=False,
+                        gridspec_kw={"width_ratios": [4, 1.5, 0.5]})
 
-for idx, (wave_file, mel) in enumerate(zip(wave_files, mels)):
-    plot_spectrogram(mel,
-                     title=wave_file,
-                     ax=axs[math.floor(idx/cols), idx % cols],
+buttons = []
+for clip, (mel_ax, ult_ax, button_ax) in zip(clips, axs):
+    plot_spectrogram(clip["mel"],
+                     title=clip["file"],
+                     ax=mel_ax,
                      floor=floor,
                      vmin=vmin,
                      vmax=vmax)
+    # after trimming, mel frame t pairs with ultrasound frame t,
+    # so the playhead is drawn in mel frames
+    clip["playhead"] = mel_ax.axvline(0, color="white", animated=True)
 
-fig.set_size_inches(15, rows*4)
+    # probe at the bottom, like the videos in TaL1/samples/videos
+    clip["img"] = ult_ax.imshow(to_fan(clip["ult"][0], clip["fan"]),
+                                origin="lower",
+                                aspect="equal",
+                                interpolation="bilinear",
+                                cmap="gray",
+                                vmin=0,
+                                vmax=255,
+                                animated=True)
+    ult_ax.set_title("ultrasound")
+    ult_ax.axis("off")
+
+    button = Button(button_ax, "Play")
+    button.on_clicked(lambda event, clip=clip: play(clip))
+    buttons.append(button)  # widgets stop responding if they are garbage collected
+
+fig.set_size_inches(15, len(clips)*3)
+
+
+# one clip is played at a time, and the video follows the time since its audio started
+playing = {"clip": None, "start": 0.0}
+timer = fig.canvas.new_timer(interval=1)
+
+# redraw only the moving image instead of the entire plot.
+def draw_moving_parts(clip):
+    for part in (clip["playhead"], clip["img"]):
+        fig.canvas.restore_region(clip["background"][part])
+        part.axes.draw_artist(part)
+
+# runs whenever the whole window is redrawn (e.g., when it is resized)
+def save_backgrounds(event):
+    for clip in clips:
+        clip["background"] = {part: fig.canvas.copy_from_bbox(part.axes.bbox)
+                              for part in (clip["playhead"], clip["img"])}
+        draw_moving_parts(clip)
+
+fig.canvas.mpl_connect("draw_event", save_backgrounds)
+
+def show_frame(clip, frame):
+    clip["img"].set_data(to_fan(clip["ult"][frame], clip["fan"]))
+    clip["playhead"].set_xdata([frame, frame])
+    draw_moving_parts(clip)
+    fig.canvas.blit(clip["playhead"].axes.bbox)
+    fig.canvas.blit(clip["img"].axes.bbox)
+
+def play(clip):
+    if playing["clip"] is not None:
+        show_frame(playing["clip"], 0)
+    sd.play(clip["audio"], sample_rate)  # also stops any clip already playing
+    playing["clip"] = clip
+    # the sound is only heard after the output delay (about 0.2s on Windows)
+    playing["start"] = time.perf_counter() + sd.get_stream().latency
+    timer.start()
+
+def update():
+    clip = playing["clip"]
+    frame = max(0, int((time.perf_counter() - playing["start"]) * clip["fps"]))
+    if frame >= len(clip["ult"]):
+        timer.stop()
+        return
+    show_frame(clip, frame)
+
+timer.add_callback(update)
+
 plt.show()
+sd.stop()
