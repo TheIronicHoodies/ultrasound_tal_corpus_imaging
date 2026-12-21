@@ -108,34 +108,33 @@ def plot_recordings(clips, sample_rate=48000):
         button.on_clicked(lambda event, clip=clip: play(clip))
         buttons.append(button)  # widgets stop responding if they are garbage collected
 
-fig.set_size_inches(15, len(clips)*3)
+    fig.set_size_inches(15, len(clips)*3)
 
+    # one clip is played at a time, and the video follows the time since its audio started
+    playing = {"clip": None, "start": 0.0}
+    timer = fig.canvas.new_timer(interval=1)
 
-# one clip is played at a time, and the video follows the time since its audio started
-playing = {"clip": None, "start": 0.0}
-timer = fig.canvas.new_timer(interval=1)
+    # redraw only the moving image instead of the entire plot.
+    def draw_moving_parts(clip):
+        for part in (clip["playhead"], clip["img"]):
+            fig.canvas.restore_region(clip["background"][part])
+            part.axes.draw_artist(part)
 
-# redraw only the moving image instead of the entire plot.
-def draw_moving_parts(clip):
-    for part in (clip["playhead"], clip["img"]):
-        fig.canvas.restore_region(clip["background"][part])
-        part.axes.draw_artist(part)
-
-# runs whenever the whole window is redrawn (e.g., when it is resized)
-def save_backgrounds(event):
-    for clip in clips:
-        clip["background"] = {part: fig.canvas.copy_from_bbox(part.axes.bbox)
+    # runs whenever the whole window is redrawn (e.g., when it is resized)
+    def save_backgrounds(event):
+        for clip in clips:
+            clip["background"] = {part: fig.canvas.copy_from_bbox(part.axes.bbox)
                               for part in (clip["playhead"], clip["img"])}
+            draw_moving_parts(clip)
+
+    fig.canvas.mpl_connect("draw_event", save_backgrounds)
+
+    def show_frame(clip, frame):
+        clip["img"].set_data(to_fan(clip["ult"][frame], clip["fan"]))
+        clip["playhead"].set_xdata([frame, frame])
         draw_moving_parts(clip)
-
-fig.canvas.mpl_connect("draw_event", save_backgrounds)
-
-def show_frame(clip, frame):
-    clip["img"].set_data(to_fan(clip["ult"][frame], clip["fan"]))
-    clip["playhead"].set_xdata([frame, frame])
-    draw_moving_parts(clip)
-    fig.canvas.blit(clip["playhead"].axes.bbox)
-    fig.canvas.blit(clip["img"].axes.bbox)
+        fig.canvas.blit(clip["playhead"].axes.bbox)
+        fig.canvas.blit(clip["img"].axes.bbox)
 
 def play(clip):
     if playing["clip"] is not None:
