@@ -100,14 +100,14 @@ def create_dataset(filepath):
         ult = ult[:n_frames]
 
         mels.append(mel)
-        if len(clips) < sample_clips:
-            clips.append({"file": wave_file,
-                          "mel": mel,
-                          "audio": wave_form.T.numpy(),
-                          "ult": ult,
-                          "params": params, # for fan_coordinates, when plotting
-                          # measured from the pulses, since FramesPerSec is less accurate
-                          "fps": (n_frames - 1) / (ult_pulses[n_frames - 1] - ult_pulses[0])})
+        clips.append({"file": wave_file,
+                      "mel": mel,
+                      "ult": ult,
+                      "params": params, # for fan_coordinates, when plotting
+                      # measured from the pulses, since FramesPerSec is less accurate
+                      "fps": (n_frames - 1) / (ult_pulses[n_frames - 1] - ult_pulses[0])})
+        if len(clips) <= sample_clips:
+            clips[-1]["audio"] = wave_form.T.numpy()
 
     return mels, clips
 
