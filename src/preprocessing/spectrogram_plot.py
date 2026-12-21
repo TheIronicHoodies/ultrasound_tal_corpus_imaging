@@ -13,6 +13,8 @@ import torchaudio
 import torchaudio.functional as F
 import torchaudio.transforms as T
 
+from create_dataset import create_dataset
+
 # config for plotting
 def plot_spectrogram(specgram,
                      title=None,
@@ -56,7 +58,7 @@ def fan_coordinates(params, step=5):
 def to_fan(frame, coordinates):
     return map_coordinates(frame, coordinates, order=1, cval=0)
 
-def plot_recordings(clips, sample_rate=48000):
+def plot_recordings(mels, clips, sample_rate=48000):
     # compute global_max and recompute mels if that becomes too much
     # (use global_max * 1e-8 instead if power=2.0)
     global_max = max(mel.max() for mel in mels)
@@ -93,6 +95,7 @@ def plot_recordings(clips, sample_rate=48000):
         clip["playhead"] = mel_ax.axvline(0, color="white", animated=True)
 
         # probe at the bottom, like the videos in TaL1/samples/videos
+        clip["fan"] = fan_coordinates(clip["params"])
         clip["img"] = ult_ax.imshow(to_fan(clip["ult"][0], clip["fan"]),
                                 origin="lower",
                                 aspect="equal",
@@ -136,24 +139,29 @@ def plot_recordings(clips, sample_rate=48000):
         fig.canvas.blit(clip["playhead"].axes.bbox)
         fig.canvas.blit(clip["img"].axes.bbox)
 
-def play(clip):
-    if playing["clip"] is not None:
-        show_frame(playing["clip"], 0)
-    sd.play(clip["audio"], sample_rate)  # also stops any clip already playing
-    playing["clip"] = clip
-    # the sound is only heard after the output delay (about 0.2s on Windows)
-    playing["start"] = time.perf_counter() + sd.get_stream().latency
-    timer.start()
+    def play(clip):
+        if playing["clip"] is not None:
+            show_frame(playing["clip"], 0)
+        sd.play(clip["audio"], sample_rate)  # also stops any clip already playing
+        playing["clip"] = clip
+        # the sound is only heard after the output delay (about 0.2s on Windows)
+        playing["start"] = time.perf_counter() + sd.get_stream().latency
+        timer.start()
 
-def update():
-    clip = playing["clip"]
-    frame = max(0, int((time.perf_counter() - playing["start"]) * clip["fps"]))
-    if frame >= len(clip["ult"]):
-        timer.stop()
-        return
-    show_frame(clip, frame)
+    def update():
+        clip = playing["clip"]
+        frame = max(0, int((time.perf_counter() - playing["start"]) * clip["fps"]))
+        if frame >= len(clip["ult"]):
+            timer.stop()
+            return
+        show_frame(clip, frame)
 
-timer.add_callback(update)
+    timer.add_callback(update)
 
-plt.show()
-sd.stop()
+    plt.show()
+    sd.stop()
+
+# only runs when this file is run directly, not when it is imported
+if __name__ == "__main__":
+    mels, clips = create_dataset("data/*/*.wav")
+    plot_recordings(mels, clips)
