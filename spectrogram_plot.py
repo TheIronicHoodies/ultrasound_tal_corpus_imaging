@@ -209,7 +209,7 @@ if not wave_files:
 mels = []
 
 # only the first few clips are shown, as a proof of concept
-sample_clips = 4
+sample_clips = 4 # to display all, change this to len(wave_files)
 clips = []
 for wave_file in wave_files:
     print(f"Processing {wave_file}")
