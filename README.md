@@ -50,6 +50,16 @@ python src/preprocessing/spectrogram_plot.py
 
 This opens a window with the first four recordings. Each one has its Mel Spectrogram, its ultrasound video, and a play button.
 
+## Testing
+The tests use Python's built-in [unittest](https://docs.python.org/3/library/unittest.html). Run them from the repository folder after changing the code:
+```
+python -m unittest discover src/preprocessing
+```
+
+This runs every test file in `src/preprocessing/`. It should end with `OK`. If a test fails, its name is shown after `FAIL` or `ERROR`.
+
+To run only one file, run it directly (e.g., `python src/preprocessing/test_sync.py`). What each test checks is explained in its file. Name new test files `test_*.py` so that the command above finds them.
+
 ## Notes from Researching
 
 - `sample_rate`: The audio from the dataset was sampled at a frequency of 48 kHz **[1]**.
