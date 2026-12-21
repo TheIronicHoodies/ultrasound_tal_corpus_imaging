@@ -43,8 +43,9 @@ find . | sed -e "s/[^-][^\/]*\//  |/g" -e "s/|\([^ ]\)/|-\1/"
 ```
 
 ### 3. Run the script
+Run the following script from the repository root folder.
 ```
-python spectrogram_plot.py
+python src/preprocessing/spectrogram_plot.py
 ```
 
 This opens a window with the first four recordings. Each one has its Mel Spectrogram, its ultrasound video, and a play button.
