@@ -10,6 +10,7 @@ from scipy.signal import find_peaks
 import sounddevice as sd
 import torch
 import torchaudio
+import torchaudio.functional as F
 import torchaudio.transforms as T
 
 '''
@@ -115,17 +116,40 @@ def extract_sync_pulses(sync_signal, sync_sr, threshold=None):
     if threshold is None:
         threshold = 0.2
 
-    # identify rising and falling "edges"
-    active = np.abs(signal) > threshold
-    edges = np.diff(np.pad(active.astype(int), (1, 1)))
-    starts = np.where(edges == 1)[0]
-    ends = np.where(edges == -1)[0]
+    # a pulse starts where the signal rises above the threshold.
+    # a pulse can dip below it and look like two, so anything
+    # less than 4ms after the last active sample is the same pulse
+    # (pulses are about 12ms apart)
+    active = np.where(np.abs(signal) > threshold)[0]
+    is_start = np.diff(active, prepend=-np.inf) > 0.004 * sync_sr
 
-    # calc pulse centers (in secs)
-    pulse_samples = (starts+ends) // 2
-    pulse_times = pulse_samples / sync_sr
+    # calc pulse starts (in secs), which is what TimeInSecsOfFirstFrame refers to
+    pulse_times = active[is_start] / sync_sr
 
     return pulse_times
+
+# compute one mel frame per ultrasound frame.
+# a fixed hop_length slowly drifts away from the ultrasound,
+# so each window is centered on that frame's sync pulse instead.
+# one pulse per ultrasound frame: https://ultrasuite.github.io/data/tal_corpus_sync/
+# same steps as torchaudio's MelSpectrogram, except for where the windows are placed:
+# https://docs.pytorch.org/audio/stable/_modules/torchaudio/transforms/_transforms.html#MelSpectrogram
+def mel_at_pulses(wav, pulse_times, wav_sr):
+    stft = RevisedMelSpec.spectrogram
+
+    centers = torch.from_numpy(np.rint(pulse_times * wav_sr)).long().clamp(min=0)
+    centers = centers[centers < wav.shape[-1]]
+
+    # cut out one window per pulse: (channels, pulses, n_fft)
+    padded = torch.nn.functional.pad(wav, (stft.n_fft // 2, stft.n_fft // 2), mode="reflect")
+    windows = padded[:, centers[:, None] + torch.arange(stft.n_fft)]
+
+    # center=False, since the windows are already centered
+    spec = F.spectrogram(windows, pad=0, window=stft.window, n_fft=stft.n_fft,
+                         hop_length=stft.hop_length, win_length=stft.win_length,
+                         power=stft.power, normalized=stft.normalized, center=False)
+
+    return RevisedMelSpec.mel_scale(spec[..., 0].transpose(1, 2))
 
 
 '''
@@ -238,11 +262,12 @@ for wave_file in wave_files:
     pulse_times = extract_sync_pulses(sync_signal, sync_sr)
 
     start_time = params['TimeInSecsOfFirstFrame']
-    ult_pulses = pulse_times[pulse_times >= start_time - 0.01]
+    # the trimmed audio starts at start_time, so count from there
+    ult_pulses = pulse_times[pulse_times >= start_time - 0.001] - start_time
 
-    # center=True gives one extra mel frame (e.g. 212 vs 211),
-    # so cut both to the shorter one so that mel frame t pairs with ultrasound frame t
-    mel = RevisedMelSpec(wave_form)
+    # one mel frame per pulse, then cut both to the shorter one
+    # so that mel frame t pairs with ultrasound frame t
+    mel = mel_at_pulses(wave_form, ult_pulses, wav_sr)
     n_frames = min(mel.shape[-1], ult.shape[0])
     mel = mel[..., :n_frames]
     ult = ult[:n_frames]
@@ -254,7 +279,8 @@ for wave_file in wave_files:
                       "audio": wave_form.T.numpy(),
                       "ult": ult,
                       "fan": fan_coordinates(params),
-                      "fps": params["FramesPerSec"]})
+                      # measured from the pulses, since FramesPerSec is less accurate
+                      "fps": (n_frames - 1) / (ult_pulses[n_frames - 1] - ult_pulses[0])})
 
 # compute global_max and recompute mels if that becomes too much
 # (use global_max * 1e-8 instead if power=2.0)

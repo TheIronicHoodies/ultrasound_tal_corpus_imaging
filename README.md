@@ -33,7 +33,7 @@ find . | sed -e "s/[^-][^\/]*\//  |/g" -e "s/|\([^ ]\)/|-\1/"
 
 - `sample_rate`: The audio from the dataset was sampled at a frequency of 48 kHz **[1]**.
 
-- `hop_length`: **[1]** mentioned that the ultrasound videos are at ~80 fps, while **[2]** mentions 81.5 fps. however, each recording also has a corresponding `.param` file that indicates the actual fps. for simplicity, using `hop_length = sample_rate / frame_rate` **[3, 4]**, `hop_length=48000/81.5≈589`. The `.param` frame rate and start offset will be used in the synchronization step instead.
+- `hop_length`: **[1]** mentioned that the ultrasound videos are at ~80 fps, while **[2]** mentions 81.5 fps. however, each recording also has a corresponding `.param` file that indicates the actual fps. for simplicity, using `hop_length = sample_rate / frame_rate` **[3, 4]**, `hop_length=48000/81.5≈589`. A fixed hop slowly drifts from the ultrasound though: up to 47 ms by the end of the longest TaL1 clips, and the `.param` frame rate is only an average, so it is no better (measured on `TaL1/core`). Instead, each mel frame is centred on the pulse that marks its ultrasound frame in the `.sync` file ([TaL synchronisation notes](https://ultrasuite.github.io/data/tal_corpus_sync/)). These pulses are about 589 samples apart.
 
 - `win_length`: Two papers **[5, 6]** on acoustic-to-articulatory inversion used a window size of 25 ms, giving `win_length=0.025*48000=1200`
 
@@ -46,7 +46,7 @@ find . | sed -e "s/[^-][^\/]*\//  |/g" -e "s/|\([^ ]\)/|-\1/"
 - `power`: `power=1.0` (magnitude), followed by a natural log with a floor. HTK bins FFT magnitudes by default **[16]**, Kaldi uses power by default **[17]**, and Tacotron 2 log-compresses magnitudes **[11]**. After the log, the two differ mainly by a factor of 2 (log x² = 2 log x), which feature standardisation largely removes, so `power=2.0` might be worth checking.
 
 - Other parameters are kept at their torchaudio defaults **[10]**:
-    - `center=True`: frame `t` is centred at `t × hop_length` **[10]**, so after trimming, mel frame `t` lines up with ultrasound frame `t`. With `center=False`, every frame would sit half a window (12.5 ms) late. Experts could not detect audio-ultrasound offsets between -125 ms and +45 ms **[18]**, so this is minor, but `center=True` gives the cleaner alignment.
+    - `center=True`: frame `t` is centred at `t × hop_length` **[10]**, so with a fixed hop, mel frame `t` roughly lines up with ultrasound frame `t` after trimming. Centring each window on its `.sync` pulse (see `hop_length`) keeps this idea, but without the drift. With `center=False`, every frame would sit half a window (12.5 ms) late. Experts could not detect audio-ultrasound offsets between -125 ms and +45 ms **[18]**, so this is minor, but `center=True` gives the cleaner alignment.
 
     - `pad=0`: extra padding on both sides **[10]** would shift every frame and break the alignment above.
     
