@@ -199,9 +199,9 @@ data alongside the ultrasound data to provide a visualization.
 # plot them as MelSpectrograms
 filepath = "TaL1/*/*.wav"
 
-# skip silent (sil, xsil) and whispered (whi, xwhi) recordings
+# skip silent (sil, xsil), whispered (whi, xwhi) and swallow (swa) recordings
 # file tags: https://ultrasuite.github.io/data/tal_corpus/
-skip_tags = ("_sil.wav", "_xsil.wav", "_whi.wav", "_xwhi.wav")
+skip_tags = ("_sil.wav", "_xsil.wav", "_whi.wav", "_xwhi.wav", "_swa.wav")
 wave_files = sorted(f for f in glob.glob(filepath) if not f.endswith(skip_tags))
 if not wave_files:
     raise FileNotFoundError("No valid .wav files found.")
