@@ -19,7 +19,7 @@ pip install -r requirements.txt
 ### 2. Download the data
 Download the data by running the following command (partly from [here](https://ultrasuite.github.io/download/)). Run it from the repository folder.
 `
-rsync -avm --include="*/" --include="*.wav" --include="*.ult" --include="*.sync" --include="*.param" --include="*.txt" --exclude="*" ultrasuite-rsync.inf.ed.ac.uk::tal-corpus/TaL1/samples/core/ TaL1
+rsync -avm --include="*/" --include="*.wav" --include="*.ult" --include="*.sync" --include="*.param" --include="*.txt" --exclude="*" ultrasuite-rsync.inf.ed.ac.uk::tal-corpus/TaL1/samples/core/ data
 `
 *Note: Windows does not come with `rsync`, so follow [these instructions](https://ultrasuite.github.io/download_win/) first if on Windows.*
 
@@ -28,7 +28,7 @@ This downloads only the `.wav`, `.ult`, `.sync`, `.param`, and `.txt` files from
 Folder structure after download:
 ```
 ($pwd)/
-|---TaL1/
+|---data/
     |---day1_no_vid_sync/   # Only in the full dataset
     |---day2/
     |---day3/
