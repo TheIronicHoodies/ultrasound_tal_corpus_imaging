@@ -199,9 +199,12 @@ data alongside the ultrasound data to provide a visualization.
 # plot them as MelSpectrograms
 filepath = "TaL1/*/*.wav"
 
-wave_files = sorted(glob.glob(filepath))
+# skip silent (sil, xsil) and whispered (whi, xwhi) recordings
+# file tags: https://ultrasuite.github.io/data/tal_corpus/
+skip_tags = ("_sil.wav", "_xsil.wav", "_whi.wav", "_xwhi.wav")
+wave_files = sorted(f for f in glob.glob(filepath) if not f.endswith(skip_tags))
 if not wave_files:
-    raise FileNotFoundError("No .wav files found.")
+    raise FileNotFoundError("No valid .wav files found.")
 
 
 # since the floor and color range depend on all mel spectrograms,
