@@ -1,6 +1,10 @@
 
 import glob
+import numpy as np
+from scipy.io import wavfile
 import torch
+import torchaudio
+import torchaudio.functional as F
 import torchaudio.transforms as T
 
 from load_recordings import *
@@ -43,7 +47,21 @@ def mel_at_pulses(wav, pulse_times, wav_sr):
 
     return RevisedMelSpec.mel_scale(spec[..., 0].transpose(1, 2))
 
+# go through every recording that matches filepath (e.g., "data/*/*.wav")
+# returns the mel of every recording, and the first few clips for plotting
+# finding the files: https://docs.python.org/3/library/glob.html
 def create_dataset(filepath):
+    wave_files = sorted(glob.glob(filepath))
+    if not wave_files:
+        raise FileNotFoundError("No .wav files found.")
+
+    # since the floor and color range depend on all mel spectrograms,
+    # each of them should be computed first. each mel is kept in memory.
+    mels = []
+
+    # only the first few clips are shown, as a proof of concept
+    sample_clips = 4 # to display all, change this to len(wave_files)
+    clips = []
     for wave_file in wave_files:
         print(f"Processing {wave_file}")
     
@@ -87,8 +105,9 @@ def create_dataset(filepath):
                           "mel": mel,
                           "audio": wave_form.T.numpy(),
                           "ult": ult,
-                          "fan": fan_coordinates(params),
+                          "params": params, # for fan_coordinates, when plotting
                           # measured from the pulses, since FramesPerSec is less accurate
                           "fps": (n_frames - 1) / (ult_pulses[n_frames - 1] - ult_pulses[0])})
 
+    return mels, clips
 

@@ -1,16 +1,5 @@
-import glob
-import time
-import matplotlib.pyplot as plt
-from matplotlib.widgets import Button
 import numpy as np
-from scipy.io import wavfile
-from scipy.ndimage import map_coordinates
 from scipy.signal import find_peaks
-import sounddevice as sd
-import torch
-import torchaudio
-import torchaudio.functional as F
-import torchaudio.transforms as T
 
 # get ultrasound time
 # note that this only aligns which part of the audio sample
