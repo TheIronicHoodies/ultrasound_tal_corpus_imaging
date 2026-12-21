@@ -221,7 +221,7 @@ data alongside the ultrasound data to provide a visualization.
 
 # Iterate through all .wav files and
 # plot them as MelSpectrograms
-filepath = "TaL1/*/*.wav"
+filepath = "data/*/*.wav"
 
 wave_files = sorted(glob.glob(filepath))
 if not wave_files:

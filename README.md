@@ -6,17 +6,30 @@ This repository accomplishes two main objectives:
 2. Show the Mel Spectogram and ground-truth ultrasound video side by side, with audio
 
 ## Setup
-Data was downloaded on the terminal using the following command (partly from [here](https://ultrasuite.github.io/download/)):
-`
-rsync -avm --include="*/" --include="*.wav" --include="*.ult" --include="*.sync" --include="*.param" --include="*.txt" --exclude="*" ultrasuite-rsync.inf.ed.ac.uk::tal-corpus/TaL1/samples/core .
-`
+### 1. Install the requirements
+Run these from the repository folder (tested with Python 3.13 on Windows).
 
-This downloads only the `.wav`, `.ult`, `.sync`, `.param`, and `.txt` files from `TaL1/samples/core`. To get the full TaL1 dataset needed for training, change `TaL1/samples/core` to `TaL1/core`.
+Windows (PowerShell):
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+### 2. Download the data
+Download the data by running the following command (partly from [here](https://ultrasuite.github.io/download/)). Run it from the repository folder.
+`
+rsync -avm --include="*/" --include="*.wav" --include="*.ult" --include="*.sync" --include="*.param" --include="*.txt" --exclude="*" ultrasuite-rsync.inf.ed.ac.uk::tal-corpus/TaL1/samples/core/ TaL1
+`
+*Note: Windows does not come with `rsync`, so follow [these instructions](https://ultrasuite.github.io/download_win/) first if on Windows.*
+
+This downloads only the `.wav`, `.ult`, `.sync`, `.param`, and `.txt` files from `TaL1/samples/core`. To get the full TaL1 dataset needed for training, change `TaL1/samples/core/` to `TaL1/core/` (*Note the `/` at the end*).
 
 Folder structure after download:
 ```
 ($pwd)/
-|---core/
+|---TaL1/
+    |---day1_no_vid_sync/   # Only in the full dataset
     |---day2/
     |---day3/
     |---day4/
@@ -28,6 +41,13 @@ Command to get a tree, for double-checking, and coz I like trees (from [StackOve
 ```
 find . | sed -e "s/[^-][^\/]*\//  |/g" -e "s/|\([^ ]\)/|-\1/"
 ```
+
+### 3. Run the script
+```
+python spectrogram_plot.py
+```
+
+This opens a window with the first four recordings. Each one has its Mel Spectrogram, its ultrasound video, and a play button.
 
 ## Notes from Researching
 

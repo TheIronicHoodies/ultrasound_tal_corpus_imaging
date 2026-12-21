@@ -2,7 +2,7 @@
 *.swp
 *.un
 *.un~
-Tal1/
+data/
 __pycache__/
 .venv/
 .gitignore~
