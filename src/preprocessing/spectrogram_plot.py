@@ -69,6 +69,9 @@ def plot_recordings(mels, clips, sample_rate=48000):
     vmin = min(logmel.min() for logmel in logmels).item()
     vmax = max(logmel.max() for logmel in logmels).item()
     
+    # only clips with audio can be played
+    clips = [clip for clip in clips if "audio" in clip]
+
     # actually plot stuff
     # crop the audio at TimeInSecsOfFirstFrame, and draw each ultrasound frame
     # based on https://github.com/UltraSuite/ultrasuite-tools/blob/master/ustools/animate_utterance.py
