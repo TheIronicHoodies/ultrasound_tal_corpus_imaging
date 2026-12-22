@@ -7,9 +7,13 @@ class PositionalEmbedding(nn.Module):
         self.embedding_dim = embedding_dim
         self.half_embedding_dim = embedding_dim // 2
         self.device = device
-        self.div_term = torch.exp(torch.arange(0, self.half_embedding_dim, dtype=torch.float32) *
-                                  - (torch.log(torch.tensor(10000.0)) / self.half_embedding_dim)).to(device)
-
+        self.register_buffer(
+            "div_term",
+            torch.exp(
+                torch.arange(0, self.half_embedding_dim, dtype=torch.float32)
+                * -(torch.log(torch.tensor(10000.0)) / self.half_embedding_dim)
+            )
+        )
 
     def forward(self, t):
         if t.dim() > 1:

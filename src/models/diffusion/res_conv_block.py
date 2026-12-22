@@ -2,7 +2,7 @@ import torch.nn as nn
 from attention import *
 
 class ResConvBlockWithCrossAttn(nn.Module):
-    def __init__(self, in_channels, out_channels, time_emb_dim, text_emb_dim,
+    def __init__(self, in_channels, out_channels, time_emb_dim, aud_emb_dim,
                  num_heads=4, use_self_attn=True):
         super().__init__()
 
@@ -23,7 +23,7 @@ class ResConvBlockWithCrossAttn(nn.Module):
 
         self.cross_attn = CrossAttentionBlock(
             query_dim=out_channels,
-            context_dim=text_emb_dim,
+            context_dim=aud_emb_dim,
             num_heads=num_heads,
             head_dim=out_channels // num_heads
         )
@@ -36,7 +36,7 @@ class ResConvBlockWithCrossAttn(nn.Module):
 
         self.act = nn.SiLU()
 
-    def forward(self, x, t_emb, text_emb):
+    def forward(self, x, t_emb, aud_emb):
         """
         Args:
             x: Feature map [batch, channels, H, W]
@@ -65,7 +65,7 @@ class ResConvBlockWithCrossAttn(nn.Module):
 
         # Cross-Attention 
         h_flat = h.view(batch, channels, -1).transpose(1, 2) 
-        h_cross_attn = self.cross_attn(h_flat, text_emb)
+        h_cross_attn = self.cross_attn(h_flat, aud_emb)
         h_cross_attn = h_cross_attn.transpose(1, 2).view(batch, channels, height, width)
         h = h + h_cross_attn  
         h = self.norm_cross_attn(h)

@@ -6,14 +6,14 @@ import torch
 import torch.nn as nn 
 from res_conv_block import ResConvBlockWithCrossAttn
 from pos_embd import PositionalEmbedding
-from audio_encoder import SimpleLabelEncoder
+from audio_encoder import AudioEncoder
 
 class UNet(nn.Module):
     """
     U-Net architecture conditional diffusion. Inspired by stable diffusion
     """
     def __init__(self, in_channels=1, out_channels=1, time_emb_dim=128,
-                 text_emb_dim=128, base_channels=64, num_classes=10, device='cpu'):
+                 aud_emb_dim=128, base_channels=64, num_classes=10, device='cpu'):
         super().__init__()
         self.device = device
 
@@ -25,11 +25,10 @@ class UNet(nn.Module):
             nn.Linear(time_emb_dim * 4, time_emb_dim)
         ).to(device)
 
-        # Text encoder 
-        self.text_encoder = SimpleLabelEncoder(
-            num_classes=num_classes,
-            embed_dim=text_emb_dim,
-            device=device
+        # Audio encoder 
+        self.audio_encoder = AudioEncoder(
+            mel_bins=80,
+            embed_dim=aud_emb_dim,
         ).to(device)
 
         # Initial convolution
@@ -37,7 +36,7 @@ class UNet(nn.Module):
 
         self.down1 = DownBlockWithCrossAttn(
             base_channels, base_channels * 2,
-            time_emb_dim, text_emb_dim,
+            time_emb_dim, aud_emb_dim,
             num_heads=4, use_self_attn=False  
         )
         self.down2 = DownBlockWithCrossAttn(
@@ -75,21 +74,19 @@ class UNet(nn.Module):
         self.final_conv = nn.Conv2d(base_channels, out_channels, 1)
         self.device = device
 
-    def forward(self, x, t, labels):
-        t = t.to(self.device)
+    def forward(self, x, t, mels):
         t_emb = self.time_mlp(t)
 
-        text_emb = self.text_encoder(labels)  # [batch, text_emb_dim]
-        text_emb = text_emb.unsqueeze(1).to(self.device)
+        aud_emb = self.text_encoder(mels)  # [batch, text_emb_dim]
 
         x = self.initial_conv(x)
-        x1, skip1 = self.down1(x, t_emb, text_emb)
-        x2, skip2 = self.down2(x1, t_emb, text_emb)
+        x1, skip1 = self.down1(x, t_emb, aud_emb)
+        x2, skip2 = self.down2(x1, t_emb, aud_emb)
 
-        x3 = self.bottleneck(x2, t_emb, text_emb)
+        x3 = self.bottleneck(x2, t_emb, aud_emb)
 
-        x = self.up1(x3, skip2, t_emb, text_emb)
-        x = self.up2(x, skip1, t_emb, text_emb)
+        x = self.up1(x3, skip2, t_emb, aud_emb)
+        x = self.up2(x, skip1, t_emb, aud_emb)
 
         return self.final_conv(x)
 
