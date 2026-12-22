@@ -41,14 +41,14 @@ class UNet(nn.Module):
         )
         self.down2 = DownBlockWithCrossAttn(
             base_channels * 2, base_channels * 4,
-            time_emb_dim, text_emb_dim,
+            time_emb_dim, aud_emb_dim,
             num_heads=4, use_self_attn=True  
         )
 
         # Bottleneck with both self and cross-attention
         self.bottleneck = ResConvBlockWithCrossAttn(
             base_channels * 4, base_channels * 4,
-            time_emb_dim, text_emb_dim,
+            time_emb_dim, aud_emb_dim,
             num_heads=4, use_self_attn=True
         )
 
@@ -56,7 +56,7 @@ class UNet(nn.Module):
             in_channels=base_channels * 4,
             out_channels=base_channels * 2,
             time_emb_dim=time_emb_dim,
-            text_emb_dim=text_emb_dim,
+            text_emb_dim=aud_emb_dim,
             skip_channels=base_channels * 4,
             num_heads=4,
             use_self_attn=True
@@ -65,7 +65,7 @@ class UNet(nn.Module):
             in_channels=base_channels * 2,
             out_channels=base_channels,
             time_emb_dim=time_emb_dim,
-            text_emb_dim=text_emb_dim,
+            text_emb_dim=aud_emb_dim,
             skip_channels=base_channels * 2,
             num_heads=4,
             use_self_attn=False
@@ -77,7 +77,7 @@ class UNet(nn.Module):
     def forward(self, x, t, mels):
         t_emb = self.time_mlp(t)
 
-        aud_emb = self.text_encoder(mels)  # [batch, text_emb_dim]
+        aud_emb = self.audio_encoder(mels)  # [batch, aud_emb_dim]
 
         x = self.initial_conv(x)
         x1, skip1 = self.down1(x, t_emb, aud_emb)

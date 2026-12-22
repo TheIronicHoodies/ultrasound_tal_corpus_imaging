@@ -17,7 +17,7 @@ class PositionalEmbedding(nn.Module):
 
     def forward(self, t):
         if t.dim() > 1:
-              t = t.view(-1)  # flatten if shape is [batch, 1]
+            t = t.view(-1)  # flatten if shape is [batch, 1]
         t = t.to(self.device)
         emb = t[:, None].float() * self.div_term[None, :]  # [batch, half_dim]
         emb = torch.cat([torch.sin(emb), torch.cos(emb)], dim=1) # [batch, embedding_dim] 

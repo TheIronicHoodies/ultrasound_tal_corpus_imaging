@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 
 class AudioEncoder(nn.Module):
-    def __init__(self, num_classes=10, embed_dim=128, device='cpu'):
+    def __init__(self, mel_bins=80, embed_dim=128):
         super().__init__()
 
         self.encoder = nn.Sequential(
@@ -14,7 +14,7 @@ class AudioEncoder(nn.Module):
         )
 
     def forward(self, mel):
-        if labels.max() > self.num_classes:
-            raise ValueError(f"Label index {labels.max()} exceeds num_classes {self.num_classes}")
+        if mel.max() > self.num_classes:
+            raise ValueError(f"Label index {mel.max()} exceeds num_classes {self.num_classes}")
 
-        return self.mlp(self.embedding(labels)) # [batch, embed_dim]
+        return self.mlp(self.embedding(mel)) # [batch, embed_dim]
