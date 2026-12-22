@@ -47,13 +47,16 @@ def mel_at_pulses(wav, pulse_times, wav_sr):
 
     return RevisedMelSpec.mel_scale(spec[..., 0].transpose(1, 2))
 
-# go through every recording that matches filepath (e.g., "data/*/*.wav")
-# returns the mel of every recording, and the first few clips for plotting
+# go through every voiced recording that matches filepath (e.g., "data/*/*.wav")
+# returns the mel of each one, and the first few clips for plotting
 # finding the files: https://docs.python.org/3/library/glob.html
 def create_dataset(filepath):
-    wave_files = sorted(glob.glob(filepath))
+    # skip silent (sil, xsil), whispered (whi, xwhi) and swallow (swa) recordings
+    # file tags: https://ultrasuite.github.io/data/tal_corpus/
+    skip_tags = ("_sil.wav", "_xsil.wav", "_whi.wav", "_xwhi.wav", "_swa.wav")
+    wave_files = sorted(f for f in glob.glob(filepath) if not f.endswith(skip_tags))
     if not wave_files:
-        raise FileNotFoundError("No .wav files found.")
+        raise FileNotFoundError("No valid .wav files found.")
 
     # since the floor and color range depend on all mel spectrograms,
     # each of them should be computed first. each mel is kept in memory.
@@ -100,14 +103,14 @@ def create_dataset(filepath):
         ult = ult[:n_frames]
 
         mels.append(mel)
-        if len(clips) < sample_clips:
-            clips.append({"file": wave_file,
-                          "mel": mel,
-                          "audio": wave_form.T.numpy(),
-                          "ult": ult,
-                          "params": params, # for fan_coordinates, when plotting
-                          # measured from the pulses, since FramesPerSec is less accurate
-                          "fps": (n_frames - 1) / (ult_pulses[n_frames - 1] - ult_pulses[0])})
+        clips.append({"file": wave_file,
+                      "mel": mel,
+                      "ult": ult,
+                      "params": params, # for fan_coordinates, when plotting
+                      # measured from the pulses, since FramesPerSec is less accurate
+                      "fps": (n_frames - 1) / (ult_pulses[n_frames - 1] - ult_pulses[0])})
+        if len(clips) <= sample_clips:
+            clips[-1]["audio"] = wave_form.T.numpy()
 
     return mels, clips
 

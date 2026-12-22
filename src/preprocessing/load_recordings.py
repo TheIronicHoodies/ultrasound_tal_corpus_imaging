@@ -86,7 +86,10 @@ def load_ultrasound(ult_file, params):
     num_vectors = int(params["NumVectors"])
     pix_per_vector = int(params["PixPerVector"])
 
-    ult = np.fromfile(ult_file, dtype=np.uint8)
+    # the full dataset does not fit in memory, so frames stay on disk
+    # and are only read when they are used
+    # https://numpy.org/doc/stable/reference/generated/numpy.memmap.html
+    ult = np.memmap(ult_file, dtype=np.uint8, mode="r")
 
     frame_size = num_vectors * pix_per_vector
 
