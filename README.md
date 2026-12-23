@@ -51,14 +51,14 @@ python src/preprocessing/spectrogram_plot.py
 This opens a window with the first four recordings. Each one has its Mel Spectrogram, its ultrasound video, and a play button.
 
 ## Testing
-The tests use Python's built-in [unittest](https://docs.python.org/3/library/unittest.html). Run them from the repository folder after changing the code:
+The tests are run with [pytest](https://docs.pytest.org/en/stable/), which also runs tests written with Python's built-in [unittest](https://docs.pytest.org/en/stable/how-to/unittest.html). Run them from the repository folder after changing the code:
 ```
-python -m unittest discover src/preprocessing
+pytest
 ```
 
-This runs every test file in `src/preprocessing/`. It should end with `OK`. If a test fails, its name is shown after `FAIL` or `ERROR`.
+This runs every test file in the repository. It should end with `passed`. If a test fails, its name is shown after `FAILED`.
 
-To run only one file, run it directly (e.g., `python src/preprocessing/test_sync.py`). What each test checks is explained in its file. Name new test files `test_*.py` so that the command above finds them.
+To run only some tests, add a folder or file (e.g., `pytest src/preprocessing` or `pytest src/preprocessing/test_sync.py`). What each test checks is explained in its file. Name new test files `test_*.py` so that the command above finds them, and give each one a name that no other test file uses ([test discovery](https://docs.pytest.org/en/stable/explanation/goodpractices.html#test-discovery)).
 
 ## Notes from Researching
 
