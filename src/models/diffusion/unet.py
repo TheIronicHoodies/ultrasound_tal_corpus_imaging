@@ -4,9 +4,9 @@ Code is taken directly from https://github.com/d1pankarmedhi/diffusion/blob/main
 
 import torch
 import torch.nn as nn 
-from res_conv_block import ResConvBlockWithCrossAttn
-from pos_embd import PositionalEmbedding
-from audio_encoder import AudioEncoder
+from .res_conv_block import ResConvBlockWithCrossAttn
+from .pos_embd import PositionalEmbedding
+from .audio_encoder import AudioEncoder
 
 class UNet(nn.Module):
     """

@@ -1,5 +1,6 @@
 import os
 import torch
+import torch.nn.functional as F
 import torch.optim as optim
 from tqdm import tqdm
 import numpy as np
@@ -35,18 +36,20 @@ def train_text_conditional_diffusion(
     lr: float = 1e-4,
     cfg_dropout: float = 0.1,
     guidance_scale: float = 7.5,
-    sample_interval: int = 5,
+    checkpoint_interval: int = 5,
     device: str = "cuda",
     use_amp: bool = True,
     gradient_accumulation_steps: int = 1,
     resume_from_checkpoint: str | None = None,  # None or 'latest'
 ):
     """
-    Training loop for Text-Conditional with CFG.
+    Train a mel-conditioned U-Net to predict DDPM noise.
+
+    Batches must contain mel spectrograms shaped [batch, 80, frames] and
+    ultrasound images shaped [batch, height, width] or [batch, channels, height, width].
+    Uint8 ultrasound images are scaled to [-1, 1].
     """
     os.makedirs(checkpoint_dir, exist_ok=True)
-    eval_dir = os.path.join(checkpoint_dir, "evaluation")
-    os.makedirs(eval_dir, exist_ok=True)
 
     start_epoch = 0
     training_losses = []
@@ -62,9 +65,13 @@ def train_text_conditional_diffusion(
         optimizer, T_max=num_epochs, eta_min=lr * 0.01
     )
 
-    scaler = torch.GradScaler("cuda") if use_amp and device == "cuda" else None
+    device_type = torch.device(device).type
+    scaler = torch.GradScaler("cuda") if use_amp and device_type == "cuda" else None
 
     model.to(device)
+    betas = torch.linspace(1e-4, 2e-2, timesteps, device=device)
+    alphas = 1.0 - betas
+    alpha_bars = torch.cumprod(alphas, dim=0)
 
     if resume_from_checkpoint:
         if resume_from_checkpoint == "latest":
@@ -122,7 +129,7 @@ def train_text_conditional_diffusion(
     model.train()
 
     print(
-        f"\n🚀 Starting OPTIMIZED training with timesteps {timesteps} for epochs {start_epoch + 1}-{num_epochs}..."
+        f"\n🚀 Starting mel-conditioned DDPM training with timesteps {timesteps} for epochs {start_epoch + 1}-{num_epochs}..."
     )
     print(f"📊 CFG Dropout: {cfg_dropout}, Guidance Scale: {guidance_scale}")
     print(
@@ -134,12 +141,53 @@ def train_text_conditional_diffusion(
         epoch_losses = []
         pbar = tqdm(dataloader, desc=f"Epoch {epoch + 1}/{num_epochs}")
 
-        for batch_idx, (images, labels) in enumerate(pbar):
+        for batch_idx, (mels, images) in enumerate(pbar):
             images = images.to(device)
-            labels = labels.to(device)
+            if images.ndim == 3:
+                images = images.unsqueeze(1)
+            elif images.ndim != 4:
+                raise ValueError(
+                    "Ultrasound batches must have shape [batch, height, width] "
+                    "or [batch, channels, height, width]"
+                )
 
-            with torch.autocast(device_type="cuda", enabled=use_amp):
-                loss, _, _, _ = model(images, labels, cfg_dropout=cfg_dropout)
+            if images.dtype == torch.uint8:
+                images = images.float().div(127.5).sub(1.0)
+            else:
+                images = images.float()
+
+            mels = mels.to(device=device, dtype=torch.float32)
+            if mels.ndim == 4 and mels.shape[1] == 1:
+                mels = mels.squeeze(1)
+            if mels.ndim != 3:
+                raise ValueError(
+                    "Mel batches must have shape [batch, 80, frames]"
+                )
+            if mels.shape[0] != images.shape[0]:
+                raise ValueError("Mel and ultrasound batch sizes must match")
+
+            noise = torch.randn_like(images)
+            batch_timesteps = torch.randint(
+                0, timesteps, (images.shape[0],), device=device
+            )
+            alpha_bar_t = alpha_bars[batch_timesteps].view(-1, 1, 1, 1)
+            noisy_images = (
+                alpha_bar_t.sqrt() * images
+                + (1.0 - alpha_bar_t).sqrt() * noise
+            )
+
+            if cfg_dropout > 0:
+                dropped = torch.rand(images.shape[0], device=device) < cfg_dropout
+                training_mels = mels.masked_fill(dropped[:, None, None], 0.0)
+            else:
+                training_mels = mels
+
+            with torch.autocast(
+                device_type=device_type,
+                enabled=use_amp and device_type == "cuda",
+            ):
+                predicted_noise = model(noisy_images, batch_timesteps, training_mels)
+                loss = F.mse_loss(predicted_noise, noise)
                 loss = loss / gradient_accumulation_steps
 
             if scaler is not None:
@@ -179,54 +227,27 @@ def train_text_conditional_diffusion(
 
         scheduler.step()
 
-        # Generate samples
-        if (epoch + 1) % sample_interval == 0:
-            print("\n🎨 Generating samples...")
-            model.eval()
-
-            with torch.no_grad():
-                sample_labels = torch.arange(0, 10, device=device)
-                with torch.autocast(device_type="cuda", enabled=use_amp):
-                    samples = model.sample(
-                        labels=sample_labels,
-                        shape=(10, 1, 32, 32),
-                        device=device,
-                        guidance_scale=guidance_scale,
-                    )
-
-                sample_path = os.path.join(eval_dir, f"samples_epoch_{epoch + 1}.png")
-                show_samples(
-                    samples,
-                    epoch + 1,
-                    labels=sample_labels,
-                    title_prefix=f"CFG={guidance_scale}",
-                    save_path=sample_path,
-                )
-
-                save_dir = checkpoint_dir
-                os.makedirs(save_dir, exist_ok=True)
-                # Save checkpoint
-                ckpt_path = os.path.join(
-                    save_dir,
-                    f"model_weight_timesteps_{timesteps}_epoch_{epoch + 1}.pth",
-                )
-                torch.save(
-                    {
-                        "epoch": epoch + 1,
-                        "model_state": model.state_dict(),
-                        "optimizer_state": optimizer.state_dict(),
-                        "scheduler_state": scheduler.state_dict(),
-                        "loss": avg_epoch_loss,
-                        "training_losses": training_losses,
-                        "cfg_dropout": cfg_dropout,
-                        "guidance_scale": guidance_scale,
-                        "metrics_history": metrics_history,
-                    },
-                    ckpt_path,
-                )
-                print(f"✅ Checkpoint saved: {ckpt_path}")
-
-            model.train()
+        if (epoch + 1) % checkpoint_interval == 0:
+            print("\n💾 Saving checkpoint...")
+            ckpt_path = os.path.join(
+                checkpoint_dir,
+                f"model_weight_timesteps_{timesteps}_epoch_{epoch + 1}.pth",
+            )
+            torch.save(
+                {
+                    "epoch": epoch + 1,
+                    "model_state": model.state_dict(),
+                    "optimizer_state": optimizer.state_dict(),
+                    "scheduler_state": scheduler.state_dict(),
+                    "loss": avg_epoch_loss,
+                    "training_losses": training_losses,
+                    "cfg_dropout": cfg_dropout,
+                    "guidance_scale": guidance_scale,
+                    "metrics_history": metrics_history,
+                },
+                ckpt_path,
+            )
+            print(f"✅ Checkpoint saved: {ckpt_path}")
 
     print("\n🎉 Training completed!\n")
 

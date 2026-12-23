@@ -1,4 +1,3 @@
-import torch
 import torch.nn as nn
 
 class AudioEncoder(nn.Module):
@@ -14,7 +13,4 @@ class AudioEncoder(nn.Module):
         )
 
     def forward(self, mel):
-        if mel.max() > self.num_classes:
-            raise ValueError(f"Label index {mel.max()} exceeds num_classes {self.num_classes}")
-
-        return self.mlp(self.embedding(mel)) # [batch, embed_dim]
+        return self.encoder(mel).transpose(1, 2)

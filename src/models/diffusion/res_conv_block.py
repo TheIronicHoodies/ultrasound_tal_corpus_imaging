@@ -1,5 +1,5 @@
 import torch.nn as nn 
-from attention import *
+from .attention import CrossAttentionBlock, SelfAttentionBlock
 
 class ResConvBlockWithCrossAttn(nn.Module):
     def __init__(self, in_channels, out_channels, time_emb_dim, aud_emb_dim,
