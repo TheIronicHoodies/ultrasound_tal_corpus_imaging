@@ -62,6 +62,8 @@ To run only one file, run it directly (e.g., `python src/preprocessing/test_sync
 
 ## Notes from Researching
 
+### Mel Spectrogram
+
 - `sample_rate`: The audio from the dataset was sampled at a frequency of 48 kHz **[1]**.
 
 - `hop_length`: **[1]** mentioned that the ultrasound videos are at ~80 fps, while **[2]** mentions 81.5 fps. however, each recording also has a corresponding `.param` file that indicates the actual fps. for simplicity, using `hop_length = sample_rate / frame_rate` **[3, 4]**, `hop_length=48000/81.5≈589`. A fixed hop slowly drifts from the ultrasound though: up to 47 ms by the end of the longest TaL1 clips, and the `.param` frame rate is only an average, so it is no better (measured on `TaL1/core`). Instead, each mel frame is centred on the pulse that marks its ultrasound frame in the `.sync` file ([TaL synchronisation notes](https://ultrasuite.github.io/data/tal_corpus_sync/)). These pulses are about 589 samples apart.
@@ -128,3 +130,45 @@ To run only one file, run it directly (e.g., `python src/preprocessing/test_sync
 - The silent (`sil`, `xsil`), whispered (`whi`, `xwhi`) and swallow (`swa`) recordings **[23]** have little or no voiced audio, so they are skipped.
 - Sibilants such as /ʃ/ and /s/ have spectral peaks near 3.8 kHz and 6.8 kHz **[24]**, and part of the /s/ energy may lie above 7600 Hz. This matters for predicting tongue shapes for all sounds, not just for /l/ and /ɹ/. Consider testing for `f_max` above 7600 Hz.
 - For compression, obtain the floor from the data. Compute the Revised Mel Spectrogram of every file, take the largest value across all of them (`global_max`), and set `floor = global_max * 1e-4`. One floor is used for all files because a reference taken from each clip's own maximum gives the same audio different values when it is split into snippets **[21]**. With `power=1.0` (magnitude), this is 80 dB below the loudest value (20 log10(1e-4) = -80 dB); with `power=2.0`, use `global_max * 1e-8` for the same 80 dB, since decibels use a multiplier of 20 for amplitude and 10 for power **[25]**. torchaudio suggests 80 dB as a reasonable cut-off **[21]**. The floor is then applied as `log(clamp(x, min=floor))`, the same clip-then-log step that Tacotron 2 uses with its fixed floor of 0.01 **[11]**. Use this one floor for every file, and pass it to `plot_spectrogram` with `vmin` and `vmax` taken from the log-compressed spectrograms of all files, so every plot shares one colour range.
+
+### CNN
+
+- Base model: Wav2Lip makes face images from a speech encoder, which encodes a window of mel frames with 2D convolutions, and a face encoder **[26]**. Its code is in PyTorch **[27]**. Only the speech encoder will be used. Wav2Lip's licence allows personal, research and non-commercial use **[27]**.
+
+- Split: A probe headset cannot be put back on exactly the same spot, so a model can perform differently on different sessions. One study got a mean correlation of 0.106 when trained on 200 sentences from different sessions and 0.512 when trained on only 50 sentences from the same session **[28]**. TaL1 is one speaker recorded over six sessions, with no attempt to keep the probe in the same position across sessions **[1]**. Splitting by day measures the disparity in performance instead of hiding it. TaL's own synthesis baseline also splits by day: days 2–4 for training, day 5 for validation, and days 1 and 6 for testing **[1]**. This repository's code uses days 1–4 for training, day 5 for validation, and day 6 for testing.
+
+- `before=4`, `after=4`: An acoustic-to-articulatory inversion study, with sensors on the tongue, lips, jaw and velum, got its best results with the audio window centred 15 ms after the articulatory frame, but the improvement over no delay was very small **[29]**. 15 ms is about one mel frame, so the window is centred on the ultrasound frame. For the width, a study on Swedish nasals and vowels measured the time between sound boundaries and the tongue's acceleration peaks. On average, the start of a vowel came about 30–50 ms before the tongue body's peak, and its end about 20–30 ms after. For the tongue tip, the difference was very short, about 13 ms at the start of a word **[30]**. At about 12.3 ms per mel frame, 50 ms is 4 frames, so there are 4 frames on each side. That's 9 frames in total or about 110 ms. Another inversion study, which compared windows of 90 to 170 ms centred on the articulatory frame, also got its lowest error at 110 ms **[31]**. Wav2Lip also slides a fixed window along the audio, one per video frame, but with 16 frames: 200 ms at its 12.5 ms hop **[27]**. An acoustic-to-articulatory inversion study on ultrasound used no context, only one 12 ms audio frame per image **[32]**, and models that take several ultrasound frames at once also exist **[22]**. At the start of an utterance, the tongue starts moving about 123 ms before the sound **[33]**, which is further than 4 frames. However, this silent movement only happens in the first word of an utterance **[34]**, so the window is not widened for it.
+
+- Clip edges: near the start or end of a clip, missing mel frames are filled with silence (the log floor), so every ultrasound frame is kept. TaL recordings begin and end with silence, which TaL's own baselines trim before training **[1]**. VOCA, which also gives each output frame a window of audio features, fills the missing features at both ends with zeros **[35]**, and zero padding at the ends is also how a convolution keeps its output the same length as its input **[36]**. Wav2Lip skips edge frames in training and reuses its last window at the end of a video **[27]**, and SadTalker repeats the first or last mel frame **[37]**. No source comparing them was found.
+
+- Mel input: compressed as in Compression above, with the floor taken from the training clips only and then used for every split. Preprocessing must be learnt from the training data only, or information from the test data leaks into the model **[38]**.
+
+- `size=(64, 128)`: each 64 × 842 frame (64 scan lines of 842 samples **[1]**) is shrunk to 64 × 128. TaL's own synthesis baseline **[1]** and an ultrasound-based articulatory-to-acoustic mapping **[20]** also shrink it to this size. Other studies shrunk frames to other sizes: 64 × 119 **[39]**, 64 × 106 **[28]**, and 64 × 64 in acoustic-to-articulatory inversion **[32]**. In another study, 64 × 119 was chosen to remove some of the noise, with almost the same results as full images **[39]**. When sizes were compared for ultrasound-to-speech, full 64 × 842 images did worse than about 64 × 64 **[40]**, though that is the opposite direction to this model, on one speaker's data.
+
+- `mode="area"`: each output pixel is the average of the samples it covers (in PyTorch's source, this is adaptive average pooling **[41]**). PyTorch's `antialias` option only applies to bilinear and bicubic resizing **[42]**.
+
+- Ultrasound values: an acoustic-to-articulatory study on ultrasound scaled its inputs and outputs to [0, 1] **[9]**. This repository's code follows this by dividing the ultrasound values by 255.
+
+**References**
+26. [A Lip Sync Expert Is All You Need for Speech to Lip Generation In the Wild (Prajwal et al., ACM MM 2020)](https://doi.org/10.1145/3394171.3413532)
+27. [Wav2Lip code (Rudrabha/Wav2Lip on GitHub)](https://github.com/Rudrabha/Wav2Lip)
+28. [Applying DNN Adaptation to Reduce the Session Dependency of Ultrasound Tongue Imaging-based Silent Speech Interfaces (Gosztolya et al., Acta Polytechnica Hungarica 2020)](https://doi.org/10.12700/APH.17.7.2020.7.6)
+29. [A Comparison of Acoustic Features for Articulatory Inversion (Qin and Carreira-Perpiñán, Interspeech 2007)](https://faculty.ucmerced.edu/mcarreira-perpinan/papers/interspeech07b.pdf)
+30. [Rapid movements at segment boundaries (Svensson Lundmark, The Journal of the Acoustical Society of America 2023)](https://doi.org/10.1121/10.0017362)
+31. [Acoustic-to-articulatory inversion in speech based on statistical models (Ben Youssef, Badin and Bailly, AVSP 2010)](https://www.cstr.ed.ac.uk/downloads/publications/2010/BenYoussef_Badin_Bailly_AVSP2010.pdf)
+32. [DNN-based Acoustic-to-Articulatory Inversion using Ultrasound Tongue Imaging (Porras, Sepúlveda-Sepúlveda and Csapó, IJCNN 2019)](https://arxiv.org/abs/1904.06083)
+33. [Effect of Phonetic Onset on Acoustic and Articulatory Speech Reaction Times Studied with Tongue Ultrasound (Palo, Schaeffler and Scobbie, ICPhS 2015)](https://www.internationalphoneticassociation.org/icphs-proceedings/ICPhS2015/Papers/ICPHS0840.pdf)
+34. [Measuring Pre-Speech Articulation (Palo, PhD thesis, Queen Margaret University 2019)](https://eresearch.qmu.ac.uk/items/dc26c3ed-5467-4f8c-a1c7-f82b53db6084/full)
+35. [VOCA code, audio_handler.py (TimoBolkart/voca on GitHub)](https://github.com/TimoBolkart/voca/blob/853f30cefe508c1d3aad31ff780056538a1d0617/utils/audio_handler.py#L125-L131)
+36. [A guide to convolution arithmetic for deep learning (Dumoulin and Visin, 2016)](https://arxiv.org/abs/1603.07285)
+37. [SadTalker code, generate_batch.py (OpenTalker/SadTalker on GitHub)](https://github.com/OpenTalker/SadTalker/blob/f141edbd9c8b8d9c6440a6f8ca81a09145805a5a/src/generate_batch.py#L71-L79)
+38. [Common pitfalls and recommended practices: Data leakage - scikit-learn documentation](https://scikit-learn.org/stable/common_pitfalls.html#data-leakage)
+39. [DNN-Based Ultrasound-to-Speech Conversion for a Silent Speech Interface (Csapó et al., Interspeech 2017)](https://doi.org/10.21437/Interspeech.2017-939)
+40. [Optimizing the Ultrasound Tongue Image Representation for Residual Network-Based Articulatory-to-Acoustic Mapping (Csapó et al., Sensors 2022)](https://doi.org/10.3390/s22228601)
+41. [Source code for torch.nn.functional.interpolate, PyTorch 2.8.0](https://github.com/pytorch/pytorch/blob/v2.8.0/torch/nn/functional.py#L4741-L4748)
+42. [torch.nn.functional.interpolate - PyTorch documentation](https://docs.pytorch.org/docs/stable/generated/torch.nn.functional.interpolate.html)
+43. [torch.utils.data: Platform-specific behaviors - PyTorch 2.8 documentation](https://docs.pytorch.org/docs/2.8/data.html#platform-specific-behaviors)
+
+**Notes:**
+- Consider taking the mel frames before the first ultrasound frame from real audio instead of silence. The ultrasound starts recording after the audio and usually stops after it **[1]**, so audio exists before the first frame but is trimmed away. This changes `src/preprocessing/`, which the diffusion model also uses.
+- Use `DataLoader(num_workers=0)` for now. On Windows, each worker gets its own copy of the dataset through pickle **[43]**, and a pickled `np.memmap` holds the whole array instead of a link to its file (measured). Opening the `.ult` files inside each worker would avoid this.
