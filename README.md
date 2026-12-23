@@ -133,7 +133,7 @@ To run only some tests, add a folder or file (e.g., `pytest src/preprocessing` o
 
 ### CNN
 
-- Base model: Wav2Lip makes face images from a speech encoder, which encodes a window of mel frames with 2D convolutions, and a face encoder **[26]**. Its code is in PyTorch **[27]**. Only the speech encoder will be used. Wav2Lip's licence allows personal, research and non-commercial use **[27]**.
+- Base model: Wav2Lip makes face images from a speech encoder, which encodes a window of mel frames with 2D convolutions, and a face encoder **[26]**. Its code is in PyTorch **[27]**. The face encoder is not used, so each ultrasound frame is made from speech alone. Wav2Lip's licence allows personal, research and non-commercial use **[27]**.
 
 - Split: A probe headset cannot be put back on exactly the same spot, so a model can perform differently on different sessions. One study got a mean correlation of 0.106 when trained on 200 sentences from different sessions and 0.512 when trained on only 50 sentences from the same session **[28]**. TaL1 is one speaker recorded over six sessions, with no attempt to keep the probe in the same position across sessions **[1]**. Splitting by day measures the disparity in performance instead of hiding it. TaL's own synthesis baseline also splits by day: days 2–4 for training, day 5 for validation, and days 1 and 6 for testing **[1]**. This repository's code uses days 1–4 for training, day 5 for validation, and day 6 for testing.
 
@@ -148,6 +148,10 @@ To run only some tests, add a folder or file (e.g., `pytest src/preprocessing` o
 - `mode="area"`: each output pixel is the average of the samples it covers (in PyTorch's source, this is adaptive average pooling **[41]**). PyTorch's `antialias` option only applies to bilinear and bicubic resizing **[42]**.
 
 - Ultrasound values: an acoustic-to-articulatory study on ultrasound scaled its inputs and outputs to [0, 1] **[9]**. This repository's code follows this by dividing the ultrasound values by 255.
+
+- `time_stride=1`: Wav2Lip's speech encoder turns 16 mel frames into a single vector **[27]**. With 9 mel frames, its last stride over time, which is 2, would leave only 2 frames for the 3 × 3 convolution after it, which needs at least 3 (from the output size formula **[36]**). Using a stride of 1 leaves 3. A window of 17 mel frames works with the original stride (`time_stride=2`).
+
+- Decoder size: Wav2Lip's decoder starts at 3 × 3 and doubles its size five times, giving 96 × 96 images **[27]**. This repository's decoder starts at 2 × 4 instead, so the same five doublings give 64 × 128. The output has one channel instead of three, since ultrasound has no colour. Wav2Lip's final sigmoid **[27]** is kept, since it gives values from 0 to 1 like the ultrasound values above.
 
 **References**
 26. [A Lip Sync Expert Is All You Need for Speech to Lip Generation In the Wild (Prajwal et al., ACM MM 2020)](https://doi.org/10.1145/3394171.3413532)
